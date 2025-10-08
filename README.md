@@ -196,3 +196,5 @@ For issues and questions:
 ---
 
 **Built with ❤️ for the NANDA Agent Network**
+**Tested locally by Hanifa Logose (Windows 10) — Deployment successful.**
+

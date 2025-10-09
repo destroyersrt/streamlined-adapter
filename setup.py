@@ -28,18 +28,18 @@ def read_readme():
     if os.path.exists(readme_path):
         with open(readme_path, 'r', encoding='utf-8') as f:
             return f.read()
-    return "Streamlined NANDA Adapter - Efficient AI Agent Communication System"
+    return "NEST - NANDA Sandbox and Testbed"
 
 
 setup(
-    name="streamlined-nanda-adapter",
+    name="nest",
     version="2.0.0",
-    description="Streamlined AI Agent Communication Framework with intelligent discovery and telemetry",
+    description="NEST - NANDA Sandbox and Testbed for intelligent agent deployment and coordination",
     long_description=read_readme(),
     long_description_content_type="text/markdown",
     author="NANDA Team",
     author_email="support@nanda.ai",
-    url="https://github.com/projnanda/streamlined-adapter.git",
+    url="https://github.com/projnanda/NEST.git",
     packages=find_packages(),
     python_requires=">=3.8",
     install_requires=read_requirements(),

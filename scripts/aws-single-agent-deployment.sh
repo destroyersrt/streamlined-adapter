@@ -53,7 +53,7 @@ echo ""
 
 # Configuration
 SECURITY_GROUP_NAME="nanda-streamlined-agents"
-KEY_NAME="nanda-agent-key-a1b2"
+KEY_NAME="nanda-agent-key"
 AMI_ID="ami-0866a3c8686eaeeba"  # Ubuntu 22.04 LTS
 
 # Check AWS credentials
@@ -128,7 +128,7 @@ apt-get install -y python3 python3-venv python3-pip git curl
 
 # Setup project as ubuntu user
 cd /home/ubuntu
-sudo -u ubuntu git clone https://github.com/destroyersrt/streamlined-adapter.git nanda-agent-$AGENT_ID
+sudo -u ubuntu git clone https://github.com/projnanda/NEST.git nanda-agent-$AGENT_ID
 cd nanda-agent-$AGENT_ID
 
 # Create virtual environment and install
@@ -175,7 +175,7 @@ sudo -u ubuntu bash -c "
     export REGISTRY_URL='$REGISTRY_URL'
     export PUBLIC_URL='http://\$PUBLIC_IP:$PORT'
     export PORT='$PORT'
-    nohup python3 examples/enhanced_nanda_agent.py > agent.log 2>&1 &
+    nohup python3 examples/nanda_agent.py > agent.log 2>&1 &
 "
 
 echo "=== NANDA Agent Setup Complete: $AGENT_ID ==="

@@ -38,7 +38,7 @@ agents = [
 for agent in agents:
     try:
         response = requests.post(
-            "https://index.projectnanda.org/register",   # ✅ Updated endpoint
+            "https://index.projectnanda.org/register",   # Updated endpoint
             headers={"Content-Type": "application/json"},
             data=json.dumps(agent),
             timeout=20

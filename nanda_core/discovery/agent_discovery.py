@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from .task_analyzer import TaskAnalyzer, TaskAnalysis
 from .agent_ranker import AgentRanker, AgentScore
 from ..core.registry_client import RegistryClient
-from ..core.mongodb_agent_facts import MongoDBAgentFacts
 
 
 @dataclass
@@ -29,16 +28,9 @@ class AgentDiscovery:
         self.task_analyzer = TaskAnalyzer()
         self.agent_ranker = AgentRanker()
         self.performance_cache = {}
-        
-        # DISABLED: Agents should NOT connect directly to MongoDB
-        # They should use registry API instead for proper architecture
-        self.mongodb_facts = None
-        self.use_mongodb = False
-        print("🏗️ Using registry API for agent discovery (proper architecture)")
 
     def discover_agents(self, task_description: str, limit: int = 5,
-                       min_score: float = 0.3, filters: Dict[str, Any] = None, 
-                       structure_type: str = None) -> DiscoveryResult:
+                       min_score: float = 0.3, filters: Dict[str, Any] = None) -> DiscoveryResult:
         """Main entry point for agent discovery"""
         import time
         start_time = time.time()
@@ -46,8 +38,8 @@ class AgentDiscovery:
         # Analyze the task
         task_analysis = self.task_analyzer.analyze_task(task_description)
 
-        # Get available agents (with optional structure type filtering)
-        agents = self._get_relevant_agents(task_analysis, filters, structure_type)
+        # Get available agents
+        agents = self._get_relevant_agents(task_analysis, filters)
 
         # Get performance data
         performance_data = self._get_performance_data()
@@ -55,10 +47,9 @@ class AgentDiscovery:
         # Rank agents
         agent_scores = self.agent_ranker.rank_agents(agents, task_analysis, performance_data)
 
-        # Get top recommendations (LOWERED THRESHOLD FOR TESTING)
-        effective_min_score = min(min_score, 0.2)  # Use lower threshold if needed
+        # Get top recommendations
         recommendations = self.agent_ranker.get_top_recommendations(
-            agent_scores, limit, effective_min_score
+            agent_scores, limit, min_score
         )
 
         # Generate suggestions
@@ -91,163 +82,10 @@ class AgentDiscovery:
         """Get detailed information about a specific agent"""
         return self.registry_client.get_agent_metadata(agent_id)
 
-    def _make_agent_hashable(self, agent: Dict[str, Any]) -> tuple:
-        """Convert agent dict to hashable tuple, handling lists properly"""
-        hashable_items = []
-        for key, value in sorted(agent.items()):
-            if isinstance(value, list):
-                # Convert lists to tuples to make them hashable
-                hashable_items.append((key, tuple(value)))
-            elif isinstance(value, dict):
-                # Convert nested dicts to sorted tuples
-                hashable_items.append((key, tuple(sorted(value.items()))))
-            else:
-                hashable_items.append((key, value))
-        return tuple(hashable_items)
+    def _get_relevant_agents(self, task_analysis: TaskAnalysis,
+                           filters: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """Get agents relevant to the task"""
 
-    def _convert_hashable_to_dict(self, hashable_agent: tuple) -> Dict[str, Any]:
-        """Convert hashable tuple back to agent dictionary"""
-        agent_dict = {}
-        for key, value in hashable_agent:
-            if isinstance(value, tuple) and key in ['capabilities', 'expertise', 'tags']:
-                # Convert tuples back to lists for known list fields
-                agent_dict[key] = list(value)
-            elif isinstance(value, tuple) and len(value) > 0 and isinstance(value[0], tuple):
-                # Convert nested tuples back to dicts
-                agent_dict[key] = dict(value)
-            else:
-                agent_dict[key] = value
-        return agent_dict
-
-    def _get_relevant_agents(self, task_analysis, filters: Dict[str, Any] = None, structure_type: str = None) -> List[Dict[str, Any]]:
-        """Get agents relevant to the task using registry API"""
-        
-        # Simple mock TaskAnalysis for string inputs
-        class SimpleTaskAnalysis:
-            def __init__(self, query):
-                self.domain = query
-                self.keywords = [query]
-                self.required_capabilities = []
-        
-        # Handle case where task_analysis is a string (simple query)
-        if isinstance(task_analysis, str):
-            search_query = task_analysis
-            task_analysis = SimpleTaskAnalysis(task_analysis)
-        else:
-            # Build search query from TaskAnalysis object
-            search_terms = []
-            if hasattr(task_analysis, 'domain') and task_analysis.domain:
-                search_terms.append(task_analysis.domain)
-            if hasattr(task_analysis, 'keywords') and task_analysis.keywords:
-                search_terms.extend(task_analysis.keywords[:3])
-            search_query = " ".join(search_terms) if search_terms else "general"
-
-        # Use registry API for structure-specific search
-        if structure_type:
-            return self._get_agents_from_registry_structure(task_analysis, structure_type)
-        
-        # Use general registry search
-        return self._get_agents_from_registry(task_analysis, filters)
-    
-    def _get_agents_from_registry_structure(self, task_analysis: TaskAnalysis, structure_type: str) -> List[Dict[str, Any]]:
-        """Get agents from registry using structure-specific search"""
-        try:
-            # Build search query from task analysis
-            search_terms = []
-            if task_analysis.domain:
-                search_terms.append(task_analysis.domain)
-            if task_analysis.keywords:
-                search_terms.extend(task_analysis.keywords[:3])  # Limit to top 3 keywords
-            if task_analysis.required_capabilities:
-                search_terms.extend(task_analysis.required_capabilities[:2])  # Top 2 capabilities
-            
-            search_query = " ".join(search_terms)
-            
-            # Use registry client's structure-specific search
-            agents = self.registry_client.search_agents_by_structure(
-                query=search_query,
-                structure_type=structure_type,
-                limit=10
-            )
-            
-            # Convert to standard format for ranker
-            formatted_agents = []
-            for agent in agents:
-                formatted_agents.append({
-                    'agent_id': agent.get('agent_id'),
-                    'specialization': agent.get('specialization', ''),
-                    'domain': agent.get('domain', ''),
-                    'structure_type': agent.get('structure_type', ''),
-                    'capabilities': agent.get('capabilities', []),
-                    'score': agent.get('score', 0.0)
-                })
-            
-            return formatted_agents
-            
-        except Exception as e:
-            print(f"❌ Registry structure search error: {e}")
-            return []
-    
-    def _get_agents_from_mongodb(self, task_analysis: TaskAnalysis,
-                                 filters: Dict[str, Any] = None, structure_type: str = None) -> List[Dict[str, Any]]:
-        """Get agents from MongoDB using semantic search"""
-        try:
-            # Build search query from task analysis
-            search_terms = []
-            
-            # Add domain
-            if task_analysis.domain and task_analysis.domain != "general":
-                search_terms.append(task_analysis.domain)
-            
-            # Add keywords
-            if task_analysis.keywords:
-                search_terms.extend(task_analysis.keywords[:5])  # Top 5 keywords
-            
-            # Add required capabilities
-            if task_analysis.required_capabilities:
-                search_terms.extend(task_analysis.required_capabilities)
-            
-            # Create search query
-            search_query = " ".join(search_terms) if search_terms else task_analysis.description
-            
-            # Search MongoDB (with optional structure type filtering)
-            mongo_results = self.mongodb_facts.search_agents_by_capabilities(
-                search_query, limit=20, structure_type=structure_type
-            )
-            
-            # Convert MongoDB results to standard format
-            agent_list = []
-            for mongo_agent in mongo_results:
-                # Convert MongoDB agent to registry-compatible format
-                agent = {
-                    "agent_id": mongo_agent.get("agent_id"),
-                    "name": mongo_agent.get("agent_name"),
-                    "description": mongo_agent.get("description", ""),
-                    "specialization": mongo_agent.get("specialization", ""),
-                    "capabilities": mongo_agent.get("capabilities", {}).get("technical_skills", []),
-                    "domains": mongo_agent.get("capabilities", {}).get("domains", []),
-                    "tags": mongo_agent.get("tags", []),
-                    "endpoints": mongo_agent.get("endpoints", {}),
-                    "relevance_score": mongo_agent.get("relevance_score", 0),
-                    "status": mongo_agent.get("status", "active")
-                }
-                agent_list.append(agent)
-            
-            # Apply additional filters
-            if filters:
-                agent_list = self._apply_filters(agent_list, filters)
-            
-            print(f"🔍 MongoDB search found {len(agent_list)} agents for: '{search_query}'")
-            return agent_list
-            
-        except Exception as e:
-            print(f"❌ MongoDB search failed: {e}")
-            # Fallback to registry search
-            return self._get_agents_from_registry(task_analysis, filters)
-    
-    def _get_agents_from_registry(self, task_analysis: TaskAnalysis,
-                                 filters: Dict[str, Any] = None) -> List[Dict[str, Any]]:
-        """Fallback: Get agents from registry (original logic)"""
         # Start with capability-based search
         agents = set()
 
@@ -256,44 +94,23 @@ class AgentDiscovery:
             cap_agents = self.registry_client.search_agents(
                 capabilities=task_analysis.required_capabilities
             )
-            # Handle both dict and string responses
-            for agent in cap_agents:
-                if isinstance(agent, dict):
-                    agents.update([self._make_agent_hashable(agent)])
-                elif isinstance(agent, str):
-                    # Create a basic dict from string agent ID
-                    agent_dict = {"agent_id": agent, "description": "Agent from registry"}
-                    agents.update([self._make_agent_hashable(agent_dict)])
+            agents.update(tuple(sorted(agent.items())) for agent in cap_agents)
 
         # Search by domain
         if task_analysis.domain and task_analysis.domain != "general":
             domain_agents = self.registry_client.search_agents(
                 query=task_analysis.domain
             )
-            # Handle both dict and string responses
-            for agent in domain_agents:
-                if isinstance(agent, dict):
-                    agents.update([self._make_agent_hashable(agent)])
-                elif isinstance(agent, str):
-                    # Create a basic dict from string agent ID
-                    agent_dict = {"agent_id": agent, "description": "Agent from registry"}
-                    agents.update([self._make_agent_hashable(agent_dict)])
+            agents.update(tuple(sorted(agent.items())) for agent in domain_agents)
 
         # Search by keywords
         if task_analysis.keywords:
             keyword_query = " ".join(task_analysis.keywords[:3])  # Top 3 keywords
             keyword_agents = self.registry_client.search_agents(query=keyword_query)
-            # Handle both dict and string responses
-            for agent in keyword_agents:
-                if isinstance(agent, dict):
-                    agents.update([self._make_agent_hashable(agent)])
-                elif isinstance(agent, str):
-                    # Create a basic dict from string agent ID
-                    agent_dict = {"agent_id": agent, "description": "Agent from registry"}
-                    agents.update([self._make_agent_hashable(agent_dict)])
+            agents.update(tuple(sorted(agent.items())) for agent in keyword_agents)
 
         # Convert back to list of dictionaries
-        agent_list = [self._convert_hashable_to_dict(agent) for agent in agents]
+        agent_list = [dict(agent) for agent in agents]
 
         # Apply additional filters
         if filters:
